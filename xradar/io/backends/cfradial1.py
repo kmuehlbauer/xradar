@@ -503,13 +503,24 @@ class CfRadial1BackendEntrypoint(BackendEntrypoint):
         decode_timedelta=False,
         format=None,
         group="/",
-        ray_dim="auto",
+        ray_dim=None,
+        first_dim=None,
         reindex_coord=None,
         reindex_angle=False,
         fix_second_angle=False,
         site_as_coords=True,
         optional=True,
     ):
+
+        if first_dim != None:
+            warnings.warn(
+                "xradar: use of `first_dim` is deprecated, please use `ray_dim` instead.",
+                DeprecationWarning,
+            )
+            if ray_dim in ["time", "auto"]:
+                raise TypeError("Pass either 'first_dim' or 'ray_dim', not both.")
+            ray_dim = first_dim
+
         store = NetCDF4DataStore.open(
             filename_or_obj,
             format=format,
