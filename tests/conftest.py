@@ -48,6 +48,11 @@ def pytest_configure(config):
     )
     # dedicated markers
     config.addinivalue_line("markers", "file: run checks on open-radar-data files")
+    # nominal angle Future
+    config.addinivalue_line(
+        "filterwarnings",
+        r"ignore:The default angle behavior is changing:FutureWarning",
+    )
 
 
 @pytest.fixture(scope="session")

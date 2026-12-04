@@ -525,6 +525,10 @@ class _OdimH5NetCDFMetadata(_H5NetCDFMetadata):
     object : metadata object
     """
 
+    def __init__(self, fileobj, group, angle_spec=None):
+        super().__init__(fileobj, group)
+        self._angle_spec = angle_spec
+
     @property
     def ds_what(self):
         return self._get_dset_what()
@@ -730,6 +734,7 @@ class OdimSubStore(AbstractDataStore):
         store,
         group=None,
         lock=False,
+        angle_spec=None,
     ):
         if not isinstance(store, OdimStore):
             raise TypeError(
@@ -742,11 +747,14 @@ class OdimSubStore(AbstractDataStore):
         self._filename = store.filename
         self.is_remote = is_remote_uri(self._filename)
         self.lock = ensure_lock(lock)
+        self._angle_spec = angle_spec
 
     @property
     def root(self):
         with self._manager.acquire_context(False) as root:
-            return _OdimH5NetCDFMetadata(root, self._group.lstrip("/"))
+            return _OdimH5NetCDFMetadata(
+                root, self._group.lstrip("/"), angle_spec=self._angle_spec
+            )
 
     def _acquire(self, needs_lock=True):
         with self._manager.acquire_context(needs_lock) as root:
@@ -815,7 +823,7 @@ def _add_legend_flag_attrs(variables, legend):
 class OdimStore(_ManagedStoreMixin, AbstractDataStore):
     """Store for reading ODIM dataset groups via h5netcdf."""
 
-    def __init__(self, manager, group=None, lock=False):
+    def __init__(self, manager, group=None, lock=False, angle_spec=None):
         if isinstance(manager, (h5netcdf.File, h5netcdf.Group)):
             if group is None:
                 root, group = find_root_and_group(manager)
@@ -835,6 +843,7 @@ class OdimStore(_ManagedStoreMixin, AbstractDataStore):
         self.lock = ensure_lock(lock)
         self._substore = None
         self._need_time_recalc = False
+        self._angle_spec = angle_spec
 
     @classmethod
     def open(
@@ -847,6 +856,7 @@ class OdimStore(_ManagedStoreMixin, AbstractDataStore):
         invalid_netcdf=None,
         phony_dims=None,
         decode_vlen_strings=True,
+        angle_spec=None,
     ):
         if isinstance(filename, bytes):
             raise ValueError(
@@ -869,7 +879,7 @@ class OdimStore(_ManagedStoreMixin, AbstractDataStore):
                 lock = False
 
         manager = CachingFileManager(h5netcdf.File, filename, mode=mode, kwargs=kwargs)
-        return cls(manager, group=group, lock=lock)
+        return cls(manager, group=group, lock=lock, angle_spec=angle_spec)
 
     @property
     def filename(self):
@@ -1004,6 +1014,28 @@ class OdimBackendEntrypoint(BackendEntrypoint):
         fix_second_angle=False,
         site_as_coords=True,
     ):
+        # handle duplicates and reindex
+        reindex_coord = _get_reindex_coord(reindex_coord, reindex_angle)
+
+        if reindex_coord is not None:
+            angle = reindex_coord.get("angle")
+        else:
+            angle = None
+        angle_spec = "raw"
+
+        if angle is None:
+            warnings.warn(
+                "The default angle behavior is changing: None currently returns raw "
+                "measured angles, but will return nominal angles in a future release. "
+                "Pass angle='raw' to preserve the current behavior, or "
+                "angle='nominal' to opt in to the future behavior.",
+                FutureWarning,
+                stacklevel=_external_stacklevel(),
+            )
+        elif angle == "nominal":
+            angle_spec = "nominal"  # Dict kwargs continue to mean raw-angle reindexing.
+            reindex_coord.pop("angle", None)
+
         if isinstance(filename_or_obj, io.IOBase):
             filename_or_obj.seek(0)
 
@@ -1014,6 +1046,7 @@ class OdimBackendEntrypoint(BackendEntrypoint):
             invalid_netcdf=invalid_netcdf,
             phony_dims=phony_dims,
             decode_vlen_strings=decode_vlen_strings,
+            angle_spec=angle_spec,
         )
 
         store_entrypoint = StoreBackendEntrypoint()
@@ -1038,8 +1071,6 @@ class OdimBackendEntrypoint(BackendEntrypoint):
 
         ds.encoding["engine"] = "odim"
 
-        # handle duplicates and reindex
-        reindex_coord = _get_reindex_coord(reindex_coord, reindex_angle)
         if decode_coords and reindex_coord:
             ds = _apply_reindex_coord(ds, reindex_coord)
 

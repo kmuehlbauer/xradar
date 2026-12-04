@@ -52,9 +52,10 @@ def _get_reindex_coord(reindex_coord=None, reindex_angle=False):
     Parameters
     ----------
     reindex_coord : dict or None
-        Nested dict with optional keys ``angle`` and ``range``, each holding
-        the kwargs for :func:`xradar.util.reindex_angle` and
-        :func:`xradar.util.reindex_range`.
+        Nested dict with optional keys ``angle`` and ``range``. ``angle`` may
+        be ``"raw"``, ``"nominal"``, or a kwargs dict for
+        :func:`xradar.util.reindex_angle`; ``range`` must be a kwargs dict
+        for :func:`xradar.util.reindex_range`.
     reindex_angle : dict or False
         Deprecated, kwargs for :func:`xradar.util.reindex_angle`.
 
@@ -93,11 +94,18 @@ def _get_reindex_coord(reindex_coord=None, reindex_angle=False):
             f"Unknown key(s) {sorted(unknown)} in `reindex_coord`, "
             f"expected any of {list(_REINDEX_COORDS)}."
         )
-    for key, kwargs in reindex_coord.items():
-        if not isinstance(kwargs, dict):
+    for key, value in reindex_coord.items():
+        if key == "angle" and isinstance(value, str):
+            if value not in {"raw", "nominal"}:
+                raise ValueError(
+                    "`reindex_coord['angle']` must be 'raw', 'nominal', "
+                    f"or a dict of kwargs; got {value!r}."
+                )
+        elif not isinstance(value, dict):
             raise TypeError(
-                f"`reindex_coord[{key!r}]` must be a dict of kwargs, "
-                f"got {type(kwargs).__name__}."
+                f"`reindex_coord[{key!r}]` must be "
+                f"{'a string or dict' if key == 'angle' else 'a dict of kwargs'}, "
+                f"got {type(value).__name__}."
             )
     return reindex_coord
 
